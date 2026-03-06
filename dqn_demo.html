@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Deep Q-Learning — Grid World</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;700&family=Syne:wght@400;700;800&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #12121a;
+    --border: #1e1e2e;
+    --accent: #00ffc8;
+    --accent2: #ff6b6b;
+    --accent3: #6b8aff;
+    --text: #e0e0f0;
+    --muted: #6060a0;
+    --cell: #0f0f1a;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 16px;
+    gap: 20px;
+  }
+
+  h1 {
+    font-family: 'Syne', sans-serif;
+    font-size: clamp(1.4rem, 4vw, 2.2rem);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    background: linear-gradient(90deg, var(--accent), var(--accent3));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .subtitle {
+    font-size: 0.72rem;
+    color: var(--muted);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    margin-top: -12px;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 20px;
+    width: 100%;
+    max-width: 960px;
+    align-items: start;
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .panel-title {
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+  }
+
+  /* GRID */
+  #grid-container {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 3px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px;
+  }
+
+  .cell {
+    aspect-ratio: 1;
+    border-radius: 4px;
+    background: var(--cell);
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.1rem;
+    transition: background 0.15s;
+    overflow: hidden;
+  }
+
+  .cell::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+
+  .cell.visited::before { background: rgba(0, 255, 200, 0.06); opacity: 1; }
+  .cell.wall { background: #1a0a0a; }
+  .cell.wall::after { content: '🧱'; font-size: 1.1rem; }
+  .cell.goal { background: rgba(0,255,200,0.08); }
+  .cell.goal::after { content: '🎯'; font-size: 1.1rem; }
+  .cell.agent { background: rgba(107,138,255,0.15); }
+
+  .q-heatmap {
+    position: absolute;
+    inset: 0;
+    opacity: 0.4;
+    border-radius: 4px;
+  }
+
+  .agent-dot {
+    width: 60%;
+    height: 60%;
+    border-radius: 50%;
+    background: var(--accent3);
+    box-shadow: 0 0 12px var(--accent3);
+    z-index: 2;
+    animation: pulse 1s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 8px var(--accent3); transform: scale(1); }
+    50% { box-shadow: 0 0 20px var(--accent3); transform: scale(1.1); }
+  }
+
+  /* STATS */
+  .stat-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .stat-label { font-size: 0.68rem; color: var(--muted); }
+  .stat-val { font-size: 1rem; font-weight: 700; color: var(--accent); font-family: 'Syne', sans-serif; }
+  .stat-val.red { color: var(--accent2); }
+  .stat-val.blue { color: var(--accent3); }
+
+  /* CONTROLS */
+  .controls { display: flex; flex-direction: column; gap: 8px; }
+
+  button {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 9px 16px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  button:hover { border-color: var(--accent); color: var(--accent); background: rgba(0,255,200,0.05); }
+  button.primary { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 700; }
+  button.primary:hover { background: #00e0b0; }
+  button:disabled { opacity: 0.3; cursor: not-allowed; }
+
+  .slider-row { display: flex; flex-direction: column; gap: 4px; }
+  .slider-label { font-size: 0.65rem; color: var(--muted); display: flex; justify-content: space-between; }
+
+  input[type=range] {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
+  /* CHART */
+  #reward-chart {
+    width: 100%;
+    height: 90px;
+    border-radius: 6px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+
+  /* LOG */
+  #log {
+    font-size: 0.62rem;
+    color: var(--muted);
+    height: 100px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 3px;
+    padding: 6px;
+    background: var(--bg);
+    border-radius: 6px;
+    border: 1px solid var(--border);
+  }
+
+  .log-line { color: var(--text); }
+  .log-line .tag { color: var(--accent); margin-right: 4px; }
+  .log-line.win .tag { color: #ffd700; }
+  .log-line.info .tag { color: var(--accent3); }
+
+  /* NETWORK VIZ */
+  #net-canvas {
+    width: 100%;
+    height: 120px;
+    border-radius: 6px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+
+  .badge {
+    display: inline-block;
+    font-size: 0.6rem;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(0,255,200,0.1);
+    color: var(--accent);
+    border: 1px solid rgba(0,255,200,0.2);
+    letter-spacing: 0.05em;
+  }
+
+  @media (max-width: 700px) {
+    .layout { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<h1>Deep Q-Learning</h1>
+<p class="subtitle">Grid World — Neural Network Agent</p>
+
+<div class="layout">
+  <!-- LEFT PANEL -->
+  <div class="panel">
+    <div class="panel-title">Training Stats</div>
+    <div class="stat-row"><span class="stat-label">Episode</span><span class="stat-val" id="ep-num">0</span></div>
+    <div class="stat-row"><span class="stat-label">Total Reward</span><span class="stat-val" id="ep-reward">0</span></div>
+    <div class="stat-row"><span class="stat-label">Epsilon (ε)</span><span class="stat-val blue" id="epsilon-val">1.00</span></div>
+    <div class="stat-row"><span class="stat-label">Steps</span><span class="stat-val" id="steps-val">0</span></div>
+    <div class="stat-row"><span class="stat-label">Best Reward</span><span class="stat-val" id="best-reward">—</span></div>
+    <div class="stat-row"><span class="stat-label">Wins</span><span class="stat-val" id="wins-val">0</span></div>
+    <div class="panel-title" style="margin-top:4px">Reward History</div>
+    <canvas id="reward-chart"></canvas>
+    <div class="panel-title">Event Log</div>
+    <div id="log"></div>
+  </div>
+
+  <!-- CENTER: GRID -->
+  <div class="panel" style="align-items:center; gap:10px;">
+    <div class="panel-title" style="align-self:stretch">Environment <span class="badge">6×6</span></div>
+    <div id="grid-container"></div>
+    <div style="font-size:0.62rem; color:var(--muted); text-align:center; line-height:1.6;">
+      🟦 Agent &nbsp; 🎯 Goal &nbsp; 🧱 Wall<br>
+      <span style="color:var(--accent)">■</span> Q-value heatmap
+    </div>
+  </div>
+
+  <!-- RIGHT PANEL -->
+  <div class="panel">
+    <div class="panel-title">Controls</div>
+    <div class="controls">
+      <button class="primary" id="btn-train">▶ Start Training</button>
+      <button id="btn-step" disabled>Step ×1</button>
+      <button id="btn-reset">↺ Reset</button>
+    </div>
+
+    <div class="panel-title">Hyperparameters</div>
+    <div class="slider-row">
+      <div class="slider-label"><span>Learning Rate (α)</span><span id="lr-val">0.001</span></div>
+      <input type="range" id="lr" min="0.0001" max="0.01" step="0.0001" value="0.001">
+    </div>
+    <div class="slider-row">
+      <div class="slider-label"><span>Discount (γ)</span><span id="gamma-val">0.95</span></div>
+      <input type="range" id="gamma" min="0.5" max="0.99" step="0.01" value="0.95">
+    </div>
+    <div class="slider-row">
+      <div class="slider-label"><span>Epsilon Decay</span><span id="decay-val">0.995</span></div>
+      <input type="range" id="decay" min="0.97" max="0.999" step="0.001" value="0.995">
+    </div>
+    <div class="slider-row">
+      <div class="slider-label"><span>Speed (ms/step)</span><span id="speed-val">40</span></div>
+      <input type="range" id="speed" min="0" max="200" step="10" value="40">
+    </div>
+
+    <div class="panel-title">Neural Network</div>
+    <canvas id="net-canvas"></canvas>
+    <div style="font-size:0.62rem; color:var(--muted); line-height:1.7;">
+      <div>Input: <span style="color:var(--text)">36 nodes (one-hot state)</span></div>
+      <div>Hidden 1: <span style="color:var(--text)">64 ReLU</span></div>
+      <div>Hidden 2: <span style="color:var(--text)">32 ReLU</span></div>
+      <div>Output: <span style="color:var(--text)">4 Q-values (↑↓←→)</span></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─── ENVIRONMENT ────────────────────────────────────────────────
+const GRID_W = 6, GRID_H = 6, N_STATES = GRID_W * GRID_H, N_ACTIONS = 4;
+const GOAL = 35; // bottom-right
+const WALLS = new Set([7, 8, 13, 19, 20, 26]);
+const ACTIONS = [[-1,0],[1,0],[0,-1],[0,1]]; // up,down,left,right
+
+function posToState(r, c) { return r * GRID_W + c; }
+function stateToPos(s) { return [Math.floor(s / GRID_W), s % GRID_W]; }
+
+function step(state, action) {
+  let [r, c] = stateToPos(state);
+  const [dr, dc] = ACTIONS[action];
+  let nr = Math.max(0, Math.min(GRID_H-1, r+dr));
+  let nc = Math.max(0, Math.min(GRID_W-1, c+dc));
+  const ns = posToState(nr, nc);
+  if (WALLS.has(ns)) { nr = r; nc = c; }
+  const next = posToState(nr, nc);
+  if (next === GOAL) return { next, reward: 10, done: true };
+  if (WALLS.has(next)) return { next: state, reward: -1, done: false };
+  return { next, reward: -0.05, done: false };
+}
+
+// ─── TINY NEURAL NET (no framework) ─────────────────────────────
+function randn() { return (Math.random()*2-1) * 0.5; }
+function relu(x) { return Math.max(0, x); }
+function drelu(x) { return x > 0 ? 1 : 0; }
+
+class DQN {
+  constructor(lr) {
+    this.lr = lr;
+    // 36 → 64 → 32 → 4
+    this.W1 = this.mat(64, 36); this.b1 = this.vec(64);
+    this.W2 = this.mat(32, 64); this.b2 = this.vec(32);
+    this.W3 = this.mat(4,  32); this.b3 = this.vec(4);
+  }
+  mat(r, c) { return Array.from({length:r}, ()=>Array.from({length:c}, randn)); }
+  vec(n)    { return Array.from({length:n}, ()=>0); }
+
+  forward(x) {
+    const z1 = this.layer(this.W1, this.b1, x).map(relu);
+    const z2 = this.layer(this.W2, this.b2, z1).map(relu);
+    const z3 = this.layer(this.W3, this.b3, z2);
+    return { q: z3, z1, z2 };
+  }
+
+  layer(W, b, x) {
+    return W.map((row, i) => row.reduce((s,w,j)=>s+w*x[j],0) + b[i]);
+  }
+
+  oneHot(s) {
+    const v = new Array(N_STATES).fill(0); v[s]=1; return v;
+  }
+
+  predict(s) { return this.forward(this.oneHot(s)).q; }
+
+  train(s, a, target) {
+    const x = this.oneHot(s);
+    const { q, z1, z2 } = this.forward(x);
+
+    // Loss: MSE on action a only
+    const dq = new Array(4).fill(0);
+    dq[a] = 2 * (q[a] - target);
+
+    // Backprop W3/b3
+    const dz2 = new Array(32).fill(0);
+    this.W3.forEach((row, i) => {
+      this.b3[i] -= this.lr * dq[i];
+      row.forEach((w, j) => {
+        dz2[j] += dq[i] * w;
+        this.W3[i][j] -= this.lr * dq[i] * z2[j];
+      });
+    });
+
+    // Backprop W2/b2
+    const dz1 = new Array(64).fill(0);
+    const dz2r = dz2.map((d,i)=>d*drelu(z2[i]));
+    this.W2.forEach((row, i) => {
+      this.b2[i] -= this.lr * dz2r[i];
+      row.forEach((w, j) => {
+        dz1[j] += dz2r[i] * w;
+        this.W2[i][j] -= this.lr * dz2r[i] * z1[j];
+      });
+    });
+
+    // Backprop W1/b1
+    const dz1r = dz1.map((d,i)=>d*drelu(z1[i]));
+    this.W1.forEach((row, i) => {
+      this.b1[i] -= this.lr * dz1r[i];
+      row.forEach((w, j) => {
+        this.W1[i][j] -= this.lr * dz1r[i] * x[j];
+      });
+    });
+  }
+}
+
+// ─── REPLAY BUFFER ───────────────────────────────────────────────
+class ReplayBuffer {
+  constructor(cap=2000) { this.buf=[]; this.cap=cap; }
+  push(t) { if(this.buf.length>=this.cap) this.buf.shift(); this.buf.push(t); }
+  sample(n) {
+    const b=[];
+    for(let i=0;i<n;i++) b.push(this.buf[Math.floor(Math.random()*this.buf.length)]);
+    return b;
+  }
+  get size() { return this.buf.length; }
+}
+
+// ─── STATE ───────────────────────────────────────────────────────
+let dqn, buffer, epsilon, episode, agentState, stepCount, epReward, wins, bestReward;
+let running = false, intervalId = null;
+let rewardHistory = [];
+const visitCount = new Array(N_STATES).fill(0);
+
+function getHyper() {
+  return {
+    lr:    +document.getElementById('lr').value,
+    gamma: +document.getElementById('gamma').value,
+    decay: +document.getElementById('decay').value,
+    speed: +document.getElementById('speed').value,
+  };
+}
+
+function reset() {
+  stop();
+  const {lr} = getHyper();
+  dqn = new DQN(lr);
+  buffer = new ReplayBuffer();
+  epsilon = 1.0; episode = 0; stepCount = 0; epReward = 0; wins = 0; bestReward = null;
+  agentState = 0;
+  rewardHistory = [];
+  visitCount.fill(0);
+  updateUI();
+  buildGrid();
+  renderGrid();
+  log('info', 'RESET', 'Environment and network initialized');
+}
+
+// ─── GRID RENDERING ──────────────────────────────────────────────
+function buildGrid() {
+  const gc = document.getElementById('grid-container');
+  gc.innerHTML = '';
+  for (let i = 0; i < N_STATES; i++) {
+    const d = document.createElement('div');
+    d.className = 'cell';
+    d.id = `cell-${i}`;
+    gc.appendChild(d);
+  }
+}
+
+function renderGrid() {
+  // Compute Q heatmap
+  const maxQs = [];
+  for (let s = 0; s < N_STATES; s++) {
+    if (WALLS.has(s)) { maxQs.push(null); continue; }
+    const q = dqn.predict(s);
+    maxQs.push(Math.max(...q));
+  }
+  const validQ = maxQs.filter(v=>v!==null);
+  const minQ = Math.min(...validQ), maxQ = Math.max(...validQ);
+  const rangeQ = maxQ - minQ || 1;
+
+  for (let s = 0; s < N_STATES; s++) {
+    const el = document.getElementById(`cell-${s}`);
+    el.className = 'cell';
+    el.innerHTML = '';
+
+    if (WALLS.has(s)) { el.classList.add('wall'); continue; }
+    if (s === GOAL)   { el.classList.add('goal'); continue; }
+    if (visitCount[s] > 0) el.classList.add('visited');
+
+    if (s === agentState) {
+      el.classList.add('agent');
+      const dot = document.createElement('div');
+      dot.className = 'agent-dot';
+      el.appendChild(dot);
+    } else {
+      // Heatmap
+      const t = (maxQs[s] - minQ) / rangeQ;
+      const r = Math.round(t * 80);
+      const g = Math.round(t * 200 + 50);
+      const b = Math.round((1-t) * 120 + 80);
+      const div = document.createElement('div');
+      div.className = 'q-heatmap';
+      div.style.background = `rgba(${r},${g},${b},${0.2+t*0.5})`;
+      el.appendChild(div);
+    }
+  }
+}
+
+// ─── TRAINING STEP ───────────────────────────────────────────────
+function trainStep() {
+  const {gamma, decay} = getHyper();
+
+  // Choose action
+  let action;
+  if (Math.random() < epsilon) {
+    action = Math.floor(Math.random() * N_ACTIONS);
+  } else {
+    const q = dqn.predict(agentState);
+    action = q.indexOf(Math.max(...q));
+  }
+
+  const {next, reward, done} = step(agentState, action);
+  buffer.push({s: agentState, a: action, r: reward, ns: next, done});
+  visitCount[agentState]++;
+  epReward += reward;
+  stepCount++;
+  agentState = next;
+
+  // Train on batch
+  if (buffer.size >= 64) {
+    const batch = buffer.sample(32);
+    batch.forEach(({s, a, r, ns, done}) => {
+      const futureQ = done ? 0 : Math.max(...dqn.predict(ns));
+      const target = r + gamma * futureQ;
+      dqn.train(s, a, target);
+    });
+  }
+
+  if (done || stepCount >= 200) {
+    episode++;
+    rewardHistory.push(epReward);
+    if (bestReward === null || epReward > bestReward) bestReward = epReward;
+    if (done) {
+      wins++;
+      log('win', `EP ${episode}`, `Reached goal! Reward: ${epReward.toFixed(2)}, ε=${epsilon.toFixed(3)}`);
+    }
+    epsilon = Math.max(0.05, epsilon * decay);
+    epReward = 0; stepCount = 0;
+    agentState = 0;
+    drawChart();
+  }
+
+  updateUI();
+  renderGrid();
+  drawNetwork();
+}
+
+// ─── UI ──────────────────────────────────────────────────────────
+function updateUI() {
+  document.getElementById('ep-num').textContent      = episode;
+  document.getElementById('ep-reward').textContent   = epReward.toFixed(2);
+  document.getElementById('epsilon-val').textContent = epsilon.toFixed(3);
+  document.getElementById('steps-val').textContent   = stepCount;
+  document.getElementById('wins-val').textContent    = wins;
+  document.getElementById('best-reward').textContent = bestReward !== null ? bestReward.toFixed(2) : '—';
+}
+
+function log(type, tag, msg) {
+  const div = document.getElementById('log');
+  const line = document.createElement('div');
+  line.className = `log-line ${type}`;
+  line.innerHTML = `<span class="tag">[${tag}]</span>${msg}`;
+  div.prepend(line);
+  if (div.children.length > 80) div.removeChild(div.lastChild);
+}
+
+// ─── CHART ───────────────────────────────────────────────────────
+function drawChart() {
+  const canvas = document.getElementById('reward-chart');
+  const ctx = canvas.getContext('2d');
+  canvas.width = canvas.offsetWidth * devicePixelRatio;
+  canvas.height = canvas.offsetHeight * devicePixelRatio;
+  ctx.scale(devicePixelRatio, devicePixelRatio);
+  const W = canvas.offsetWidth, H = canvas.offsetHeight;
+
+  ctx.clearRect(0,0,W,H);
+  if (rewardHistory.length < 2) return;
+
+  const last = rewardHistory.slice(-80);
+  const mn = Math.min(...last), mx = Math.max(...last);
+  const range = mx - mn || 1;
+  const norm = v => H - 4 - (v-mn)/range*(H-8);
+
+  // Grid lines
+  ctx.strokeStyle = '#1e1e2e';
+  ctx.lineWidth = 0.5;
+  [0.25,0.5,0.75].forEach(t => {
+    ctx.beginPath(); ctx.moveTo(0,norm(mn+t*range)); ctx.lineTo(W,norm(mn+t*range)); ctx.stroke();
+  });
+
+  // Area fill
+  ctx.beginPath();
+  last.forEach((v,i) => {
+    const x = (i/(last.length-1))*W;
+    i===0 ? ctx.moveTo(x,norm(v)) : ctx.lineTo(x,norm(v));
+  });
+  ctx.lineTo(W,H); ctx.lineTo(0,H); ctx.closePath();
+  ctx.fillStyle = 'rgba(0,255,200,0.07)';
+  ctx.fill();
+
+  // Line
+  ctx.beginPath();
+  last.forEach((v,i) => {
+    const x = (i/(last.length-1))*W;
+    i===0 ? ctx.moveTo(x,norm(v)) : ctx.lineTo(x,norm(v));
+  });
+  ctx.strokeStyle = '#00ffc8';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+}
+
+// ─── NETWORK VIZ ─────────────────────────────────────────────────
+function drawNetwork() {
+  const canvas = document.getElementById('net-canvas');
+  const ctx = canvas.getContext('2d');
+  canvas.width  = canvas.offsetWidth  * devicePixelRatio;
+  canvas.height = canvas.offsetHeight * devicePixelRatio;
+  ctx.scale(devicePixelRatio, devicePixelRatio);
+  const W = canvas.offsetWidth, H = canvas.offsetHeight;
+  ctx.clearRect(0,0,W,H);
+
+  // Layers: show compressed rep
+  const layers = [
+    { n:6, label:'Input\n(36)', color:'#6b8aff' },
+    { n:8, label:'H1\n(64)',  color:'#00ffc8'  },
+    { n:6, label:'H2\n(32)',  color:'#00ffc8'  },
+    { n:4, label:'Q\n(4)',    color:'#ff6b6b'  },
+  ];
+  const lx = layers.map((_,i) => 24 + i*(W-48)/3);
+
+  // Draw connections (sample)
+  ctx.globalAlpha = 0.12;
+  layers.slice(0,-1).forEach((la, li) => {
+    const lb = layers[li+1];
+    const ax = lx[li], bx = lx[li+1];
+    const aYs = nodeYs(la.n, H), bYs = nodeYs(lb.n, H);
+    ctx.strokeStyle = '#888';
+    ctx.lineWidth = 0.5;
+    aYs.forEach(ay => bYs.forEach(by => {
+      ctx.beginPath(); ctx.moveTo(ax,ay); ctx.lineTo(bx,by); ctx.stroke();
+    }));
+  });
+  ctx.globalAlpha = 1;
+
+  // Draw nodes
+  layers.forEach((la, li) => {
+    const ys = nodeYs(la.n, H);
+    ys.forEach(y => {
+      ctx.beginPath();
+      ctx.arc(lx[li], y, 4, 0, Math.PI*2);
+      ctx.fillStyle = la.color;
+      ctx.shadowColor = la.color;
+      ctx.shadowBlur = 6;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    });
+    ctx.fillStyle = '#6060a0';
+    ctx.font = `${8 * devicePixelRatio / devicePixelRatio}px JetBrains Mono`;
+    ctx.textAlign = 'center';
+    ctx.fillText(la.label.split('\n')[1], lx[li], H-2);
+  });
+}
+
+function nodeYs(n, H) {
+  const pad = 12;
+  return Array.from({length:n}, (_,i)=>pad + (i/(n-1||1))*(H-pad*2-14));
+}
+
+// ─── CONTROLS ────────────────────────────────────────────────────
+function start() {
+  if (running) return;
+  running = true;
+  document.getElementById('btn-train').textContent = '⏸ Pause';
+  document.getElementById('btn-step').disabled = true;
+  const tick = () => {
+    if (!running) return;
+    const speed = +document.getElementById('speed').value;
+    trainStep();
+    intervalId = setTimeout(tick, speed);
+  };
+  tick();
+}
+
+function stop() {
+  running = false;
+  clearTimeout(intervalId);
+  document.getElementById('btn-train').textContent = '▶ Start Training';
+  document.getElementById('btn-step').disabled = false;
+}
+
+document.getElementById('btn-train').onclick = () => running ? stop() : start();
+document.getElementById('btn-step').onclick  = () => { stop(); trainStep(); };
+document.getElementById('btn-reset').onclick = () => reset();
+
+['lr','gamma','decay','speed'].forEach(id => {
+  const el = document.getElementById(id);
+  const vl = document.getElementById(`${id}-val`);
+  el.oninput = () => { vl.textContent = el.value; if(id==='lr'&&dqn) dqn.lr=+el.value; };
+});
+
+// ─── INIT ─────────────────────────────────────────────────────────
+reset();
+log('info', 'READY', 'Press ▶ Start Training to begin');
+drawNetwork();
+</script>
+</body>
+</html>
