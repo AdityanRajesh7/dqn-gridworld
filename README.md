@@ -1,7 +1,5 @@
 # 🧠 Deep Q-Learning — Grid World
 
-> A Deep Q-Network (DQN) implemented **from scratch** in ~300 lines of vanilla JavaScript. No PyTorch. No TensorFlow. No magic — just math, matrices, and a grid.
-
 **[Open the demo →](./dqn_demo.html)**
 
 ---
