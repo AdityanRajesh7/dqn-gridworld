@@ -314,7 +314,7 @@ No build step. No dependencies. Just open `dqn_demo.html` in a browser.
 
 ```bash
 # Clone and open
-git clone https://github.com/yourname/dqn-gridworld
+git clone https://github.com/AdityanRajesh7/dqn-gridworld.git
 cd dqn-gridworld
 open dqn_demo.html     # macOS
 # or: xdg-open dqn_demo.html  (Linux)
